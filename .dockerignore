@@ -1,0 +1,13 @@
+# Build-context noise — keep the image lean.
+__pycache__/
+*.pyc
+*.pyo
+.git/
+.gitignore
+
+# Test fixtures & local docs don't belong in the container.
+smoke.pdf
+smoke.txt
+*.pdf
+.env
+.env.*

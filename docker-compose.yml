@@ -1,0 +1,63 @@
+# mineru-web — the MinerU parse frontend, and the MinerU service it depends on.
+#
+#   mineru      heavy, GPU     -> does all the document parsing
+#   mineru-web  tiny, no GPU   -> serves the UI, reverse-proxies /v1/* to mineru
+#
+# The frontend DEPENDS ON mineru (one-directional, runtime only):
+#   * It won't start until mineru reports healthy (models finished loading).
+#   * It reaches mineru through Docker service-name DNS:  http://mineru:8004
+#     No host IP, no published port on mineru needed.
+#
+# Usage (this pair, self-contained):
+#   docker compose up --build
+#   -> open http://localhost:8080
+#
+# ALREADY RUN MinerU somewhere else (e.g. your ai-platform stack)?
+#   -> Don't start the `mineru` service here. See the VARIANT note at the bottom.
+
+services:
+  mineru:
+    # Reuses the exact image your ai-platform build produces (already present
+    # on this machine). On a fresh machine that lacks it, replace this one
+    # line with a build: pointing at the MinerU Dockerfile, e.g.:
+    #   build: { context: /path/to/mineru-build }
+    image: ai-platform-mineru
+    container_name: mineru
+    restart: unless-stopped
+    environment:
+      MINERU_TIER: advanced
+      MINERU_TIMEOUT: "7200"
+    gpus: all
+    ipc: host
+    # No host ports: mineru-web talks to it over the compose internal network.
+    healthcheck:
+      # `curl` is present inside the image; /v1/health is the live API port.
+      test: ["CMD", "curl", "-fsS", "-m", "5", "http://127.0.0.1:8004/v1/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 300s   # model load takes a few minutes before the API answers
+
+  mineru-web:
+    build: .
+    image: mineru-web
+    container_name: mineru-web
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      # The dependency wiring: Docker DNS resolves "mineru" to the service
+      # above, so the proxy inside this container hits it at :8004.
+      MINERU_API_BASE: http://mineru:8004
+    depends_on:
+      mineru:
+        condition: service_healthy
+
+# ---------------------------------------------------------------------------
+# VARIANT — reuse an EXISTING MinerU instead of running one here.
+#   1. Delete the entire `mineru:` service above.
+#   2. In mineru-web, point at your running instance, e.g.:
+#         MINERU_API_BASE: http://172.18.0.9:8004   # ai-platform's sdv-mineru
+#   3. Remove the `depends_on` block (nothing local left to wait for).
+# Then `docker compose up` starts ONLY the lightweight frontend.
+# ---------------------------------------------------------------------------

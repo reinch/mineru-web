@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MinerU Web</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📄</text></svg>" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">📄</span>
+      <div>
+        <h1>MinerU Web</h1>
+        <p class="tagline">Upload a document → pick a format → watch it convert → download</p>
+      </div>
+    </div>
+    <div class="conn" id="conn">
+      <span class="dot" id="connDot"></span>
+      <span id="connText">Checking…</span>
+      <button id="connTest" class="ghost" title="Re-test connection">Test</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- Connection / capabilities -->
+    <section class="card" id="capCard" hidden>
+      <div class="card-head"><h2>Server</h2></div>
+      <div class="cap-grid" id="capGrid"></div>
+    </section>
+
+    <div class="grid">
+      <!-- LEFT: input -->
+      <section class="card">
+        <div class="card-head"><h2>1 · Document</h2></div>
+
+        <label id="drop" class="drop" for="file">
+          <input id="file" type="file" multiple
+                 accept=".pdf,.png,.jpg,.jpeg,.bmp,.gif,.tiff,.webp,.jp2,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.odt,.ods,.odp,.rtf,.epub,.html,.htm,.shtml,.mht,.mhtml,.ofd,.csv,.tsv" />
+          <div class="drop-inner" id="dropInner">
+            <div class="drop-ico">⬆️</div>
+            <p class="drop-main">Drag &amp; drop files, or click to browse</p>
+            <p class="drop-sub">PDF · images · Office · EPUB · HTML · OFD · CSV — batch supported</p>
+          </div>
+        </label>
+
+        <div class="selbar" id="selbar" hidden>
+          <span><strong id="selCount">0</strong> file(s) · <span id="selSize">0 B</span></span>
+          <button class="ghost small" id="selClear" type="button">Clear all</button>
+        </div>
+        <div class="sellist" id="selList"></div>
+        <div class="selnote" id="selNote" hidden></div>
+
+        <div class="fields">
+          <label class="field">
+            <span>Tier (quality vs. speed)</span>
+            <select id="tier">
+              <option value="flash" selected>Flash — CPU, fastest (default)</option>
+              <option value="">Auto (server default — usually GPU)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>OCR mode</span>
+            <select id="ocr">
+              <option value="auto" selected>Auto-detect</option>
+              <option value="txt">Native text (txt)</option>
+              <option value="ocr">Force OCR</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Pages (PDF only, e.g. <code>1-5,8</code> or <code>all</code>)</span>
+            <input id="pages" type="text" placeholder="all" spellcheck="false" />
+          </label>
+        </div>
+      </section>
+
+      <!-- RIGHT: output -->
+      <section class="card">
+        <div class="card-head"><h2>2 · Output format</h2><span class="hint">pick one or more</span></div>
+        <div class="formats" id="formats">
+          <label class="fmt"><input type="checkbox" value="zip" checked />
+            <span class="fmt-name">ZIP bundle</span>
+            <span class="fmt-desc">Everything: markdown + JSON + images + assets</span></label>
+          <label class="fmt"><input type="checkbox" value="markdown" />
+            <span class="fmt-name">Markdown</span>
+            <span class="fmt-desc">Human-readable .md</span></label>
+          <label class="fmt"><input type="checkbox" value="middle_json" />
+            <span class="fmt-name">Middle JSON</span>
+            <span class="fmt-desc">Structured .json (canonical MinerU)</span></label>
+          <label class="fmt"><input type="checkbox" value="structured_content" />
+            <span class="fmt-name">Structured Content</span>
+            <span class="fmt-desc">Structured .json (variant)</span></label>
+        </div>
+        <p class="hint" id="advHint">html / latex / docx are available too but require an API key on the server.</p>
+
+        <button id="run" class="primary" disabled>
+          <span class="run-label">Convert</span>
+        </button>
+      </section>
+    </div>
+
+    <!-- PROGRESS -->
+    <section class="card" id="progressCard" hidden>
+      <div class="card-head">
+        <h2>3 · Progress</h2>
+        <div class="prog-actions">
+          <span class="badge" id="statusBadge">queued</span>
+          <button class="ghost small" id="cancel">Cancel</button>
+        </div>
+      </div>
+
+      <div class="stepper" id="stepper">
+        <div class="step" data-s="queued"><span class="step-dot"></span>Queued</div>
+        <div class="step" data-s="running"><span class="step-dot"></span>Converting</div>
+        <div class="step" data-s="done"><span class="step-dot"></span>Done</div>
+      </div>
+
+      <div class="uploadbar" id="uploadBar" hidden>
+        <div class="uploadfill" id="uploadFill"></div>
+      </div>
+
+      <div class="prog-row">
+        <div class="timer">
+          <span class="timer-ico">⏱</span>
+          <span id="elapsed" class="mono">00:00</span>
+          <span class="hint">elapsed</span>
+        </div>
+        <div class="prog-meta">
+          <div><span class="hint">files</span> <strong id="progFiles">–</strong></div>
+          <div><span class="hint">tier</span> <strong id="progTier">–</strong></div>
+          <div><span class="hint">updated</span> <strong id="progUpd" class="mono">–</strong></div>
+        </div>
+      </div>
+
+      <div class="filelist" id="fileList"></div>
+      <div class="error" id="jobError" hidden>
+        <div class="err-msg" id="jobErrMsg"></div>
+        <div class="err-hint" id="jobErrHint" hidden></div>
+        <button class="ghost small" id="retry" type="button" hidden>↻ Retry</button>
+      </div>
+    </section>
+
+    <!-- RESULT -->
+    <section class="card" id="resultCard" hidden>
+      <div class="card-head"><h2>4 · Download</h2>
+        <span class="hint" id="resultMeta"></span>
+      </div>
+      <div class="dl" id="downloads"></div>
+      <details class="preview" id="previewWrap" hidden>
+        <summary>Preview markdown</summary>
+        <pre id="preview" class="mono"></pre>
+      </details>
+    </section>
+
+    <!-- RECENT -->
+    <section class="card" id="recentCard" hidden>
+      <div class="card-head">
+        <h2>Recent jobs</h2>
+        <button class="ghost small" id="recentRefresh" type="button" title="Refresh">↻</button>
+      </div>
+      <div class="recent-list" id="recentList"></div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <span>MinerU Web · frontend proxies <code id="footBase">…</code></span>
+    <span class="hint">No file is stored beyond the server’s retention window.</span>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

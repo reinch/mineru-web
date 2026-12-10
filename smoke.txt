@@ -1,0 +1,2 @@
+MinerU Web smoke test.
+Second line of plain text for flash-tier extraction.
