@@ -74,6 +74,41 @@ MINERU_API_BASE=http://10.0.0.5:8000 python serve.py
 MINERU_API_BASE=http://gpu:8000 MINERU_API_KEY=sk-... python serve.py
 ```
 
+## Deploy with Docker
+
+### Frontend only — MinerU already running (recommended)
+
+```bash
+cd mineru-web
+cp .env.example .env          # Windows PowerShell:  copy .env.example .env
+# edit .env → MINERU_API_BASE=<where your MinerU v1 API listens>
+docker compose up mineru-web --build -d
+```
+
+Then open **http://localhost:8080**.
+
+Where to point `MINERU_API_BASE`:
+
+| Your setup | Value |
+|---|---|
+| Same host, separate MinerU compose (Docker Desktop) | `http://host.docker.internal:<mineru host port>` e.g. `:18080` |
+| Remote GPU box | `http://<ip>:<port>` |
+
+The `mineru` service in `docker-compose.yml` is hidden behind the
+`with-mineru` profile, so this path never pulls or starts it — no GPU, no
+`depends_on`, no local image needed.
+
+### Full stack — no MinerU yet (GPU machine)
+
+```bash
+docker compose --profile with-mineru up --build -d
+```
+
+Starts the official `mineru:4` v1 API server alongside the frontend; no `.env`
+needed (the frontend defaults to `http://mineru:8004` over the compose
+network). Model loading takes a few minutes — the UI waits ~60 s, then just
+refresh the page once.
+
 ### Run `mineru-api` (if you don't have it yet)
 
 ```bash

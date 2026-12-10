@@ -1,43 +1,22 @@
-# mineru-web — the MinerU parse frontend, and the MinerU service it depends on.
+# mineru-web — the MinerU parse frontend.
 #
-#   mineru      heavy, GPU     -> does all the document parsing
-#   mineru-web  tiny, no GPU   -> serves the UI, reverse-proxies /v1/* to mineru
+# TWO MODES:
 #
-# The frontend DEPENDS ON mineru (one-directional, runtime only):
-#   * It won't start until mineru reports healthy (models finished loading).
-#   * It reaches mineru through Docker service-name DNS:  http://mineru:8004
-#     No host IP, no published port on mineru needed.
+#   1. Frontend ONLY (MinerU already runs somewhere — the common case):
+#        copy .env.example .env      # Windows:  copy .env.example .env
+#        # set MINERU_API_BASE in .env to wherever your MinerU v1 API listens
+#        docker compose up mineru-web --build -d
+#        -> open http://localhost:8080
 #
-# Usage (this pair, self-contained):
-#   docker compose up --build
-#   -> open http://localhost:8080
+#   2. Full stack (no MinerU yet; needs a GPU + the official mineru:4 image):
+#        docker compose --profile with-mineru up --build -d
+#        -> open http://localhost:8080  (models take a few minutes to load)
 #
-# ALREADY RUN MinerU somewhere else (e.g. your ai-platform stack)?
-#   -> Don't start the `mineru` service here. See the VARIANT note at the bottom.
+# The `mineru` service is hidden behind profile "with-mineru", so a plain
+# `docker compose up mineru-web` NEVER touches it — no image pull, no
+# depends_on, no GPU required.
 
 services:
-  mineru:
-    # Reuses the exact image your ai-platform build produces (already present
-    # on this machine). On a fresh machine that lacks it, replace this one
-    # line with a build: pointing at the MinerU Dockerfile, e.g.:
-    #   build: { context: /path/to/mineru-build }
-    image: ai-platform-mineru
-    container_name: mineru
-    restart: unless-stopped
-    environment:
-      MINERU_TIER: advanced
-      MINERU_TIMEOUT: "7200"
-    gpus: all
-    ipc: host
-    # No host ports: mineru-web talks to it over the compose internal network.
-    healthcheck:
-      # `curl` is present inside the image; /v1/health is the live API port.
-      test: ["CMD", "curl", "-fsS", "-m", "5", "http://127.0.0.1:8004/v1/health"]
-      interval: 15s
-      timeout: 10s
-      retries: 20
-      start_period: 300s   # model load takes a few minutes before the API answers
-
   mineru-web:
     build: .
     image: mineru-web
@@ -46,18 +25,47 @@ services:
     ports:
       - "8080:8080"
     environment:
-      # The dependency wiring: Docker DNS resolves "mineru" to the service
-      # above, so the proxy inside this container hits it at :8004.
-      MINERU_API_BASE: http://mineru:8004
-    depends_on:
-      mineru:
-        condition: service_healthy
+      # Overridable via .env / environment. The default targets the sibling
+      # `mineru` service below (mode 2). In mode 1 set it in .env, e.g.
+      #   MINERU_API_BASE=http://host.docker.internal:18080   (Docker Desktop)
+      #   MINERU_API_BASE=http://192.168.1.50:18080           (remote GPU box)
+      # No depends_on on purpose: the UI has a built-in ~60s reconnect window
+      # and just shows "connecting..." until MinerU's API answers.
+      MINERU_API_BASE: ${MINERU_API_BASE:-http://mineru:8004}
 
-# ---------------------------------------------------------------------------
-# VARIANT — reuse an EXISTING MinerU instead of running one here.
-#   1. Delete the entire `mineru:` service above.
-#   2. In mineru-web, point at your running instance, e.g.:
-#         MINERU_API_BASE: http://172.18.0.9:8004   # ai-platform's sdv-mineru
-#   3. Remove the `depends_on` block (nothing local left to wait for).
-# Then `docker compose up` starts ONLY the lightweight frontend.
-# ---------------------------------------------------------------------------
+  # ------------------------------------------------------------------
+  # MODE 2 ONLY — official MinerU image running the v1 API server
+  # (same mineru-kit api-server your standalone MinerU stack uses).
+  # No host ports: mineru-web reaches it via compose DNS (mineru:8004).
+  # ------------------------------------------------------------------
+  mineru:
+    profiles: ["with-mineru"]
+    image: mineru:4
+    container_name: mineru
+    restart: unless-stopped
+    entrypoint: ["mineru-kit"]
+    command:
+      - api-server
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8004"
+    environment:
+      MINERU_MODEL_SOURCE: local
+    ulimits:
+      memlock: -1
+      stack: 67108864
+    ipc: host
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8004/v1/health || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 300s   # model loading takes a few minutes
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["0"]   # multiple GPUs: ["0", "1"]
+              capabilities: [gpu]
